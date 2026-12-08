@@ -94,6 +94,11 @@ namespace UltimoActo.Network
                 LanSessionManager.Instance.OnRoomOpenedInGame += OnRoomOpenedInGameHandler;
                 LanSessionManager.Instance.OnConnectedPlayerCountChanged += OnPlayerCountChangedHandler;
             }
+            if (LanRoomDiscovery.Instance != null)
+            {
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived -= OnDirectUdpStateReceived;
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived += OnDirectUdpStateReceived;
+            }
         }
 
         private void Update()
@@ -113,6 +118,10 @@ namespace UltimoActo.Network
             {
                 LanSessionManager.Instance.OnRoomOpenedInGame -= OnRoomOpenedInGameHandler;
                 LanSessionManager.Instance.OnConnectedPlayerCountChanged -= OnPlayerCountChangedHandler;
+            }
+            if (LanRoomDiscovery.Instance != null)
+            {
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived -= OnDirectUdpStateReceived;
             }
             if (Instance == this) Instance = null;
         }
@@ -508,7 +517,16 @@ namespace UltimoActo.Network
 
         private void DispatchStatePacket(string packet)
         {
-            if (string.IsNullOrEmpty(packet) || !IsNetcodeActive()) return;
+            if (string.IsNullOrEmpty(packet)) return;
+
+            // 1. Envío directo por UDP (LanRoomDiscovery) para garantizar sincronización de estado incluso si Netcode UTP aún conecta
+            if (LanRoomDiscovery.Instance != null)
+            {
+                byte[] udpBytes = System.Text.Encoding.UTF8.GetBytes(packet);
+                LanRoomDiscovery.Instance.SendRealtimePeerPacket("STATE", udpBytes);
+            }
+
+            if (!IsNetcodeActive()) return;
 
 #if ULTIMOACTO_NETCODE
             var nm = NetworkManager.Singleton;
@@ -523,6 +541,20 @@ namespace UltimoActo.Network
                 SendPacketFromClientToHost(packet);
             }
 #endif
+        }
+
+        private void OnDirectUdpStateReceived(string channelTag, byte[] payload)
+        {
+            if (channelTag != "STATE" || payload == null || payload.Length == 0) return;
+            try
+            {
+                string packet = System.Text.Encoding.UTF8.GetString(payload);
+                if (!string.IsNullOrEmpty(packet))
+                {
+                    ApplyReceivedStatePacket(packet);
+                }
+            }
+            catch { }
         }
 
 #if ULTIMOACTO_NETCODE

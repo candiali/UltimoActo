@@ -8266,31 +8266,33 @@ namespace UltimoActo.Editor
 
         private static void CreateBallerinaStatue(string name, Transform parent, Vector3 pos, Material statueMat, Material pedestalMat, string statueTitle)
         {
-            GameObject statueObj = new GameObject(name);
-            statueObj.transform.parent = parent;
-            statueObj.transform.position = pos;
+            GameObject ornamentObj = new GameObject(name);
+            ornamentObj.transform.parent = parent;
+            ornamentObj.transform.position = pos;
 
-            CreatePrimitive("Base_Pedestal", PrimitiveType.Cube, statueObj.transform,
-                new Vector3(0f, 0.4f, 0f), new Vector3(1.6f, 0.8f, 1.6f), pedestalMat);
-            CreatePrimitive("Fuste_Pedestal", PrimitiveType.Cylinder, statueObj.transform,
-                new Vector3(0f, 1.2f, 0f), new Vector3(1.2f, 0.8f, 1.2f), pedestalMat);
-            CreatePrimitive("Cornisa_Pedestal", PrimitiveType.Cube, statueObj.transform,
-                new Vector3(0f, 2.05f, 0f), new Vector3(1.5f, 0.25f, 1.5f), pedestalMat);
+            // Pedestal neoclásico escalonado
+            CreatePrimitive("Base_Pedestal", PrimitiveType.Cube, ornamentObj.transform,
+                new Vector3(0f, 0.35f, 0f), new Vector3(1.55f, 0.70f, 1.55f), pedestalMat);
+            CreatePrimitive("Zocalo_Pedestal", PrimitiveType.Cube, ornamentObj.transform,
+                new Vector3(0f, 0.78f, 0f), new Vector3(1.30f, 0.16f, 1.30f), pedestalMat);
+            CreatePrimitive("Fuste_Pedestal", PrimitiveType.Cylinder, ornamentObj.transform,
+                new Vector3(0f, 1.35f, 0f), new Vector3(0.95f, 0.55f, 0.95f), pedestalMat);
+            CreatePrimitive("Cornisa_Pedestal", PrimitiveType.Cube, ornamentObj.transform,
+                new Vector3(0f, 1.98f, 0f), new Vector3(1.38f, 0.20f, 1.38f), pedestalMat);
 
-            CreatePrimitive("Statue_Torso", PrimitiveType.Capsule, statueObj.transform,
-                new Vector3(0f, 3.0f, 0f), new Vector3(0.45f, 0.7f, 0.45f), statueMat);
-            CreatePrimitive("Statue_Head", PrimitiveType.Sphere, statueObj.transform,
-                new Vector3(0f, 3.9f, 0f), new Vector3(0.35f, 0.4f, 0.35f), statueMat);
-            CreatePrimitive("Statue_Tutu", PrimitiveType.Cylinder, statueObj.transform,
-                new Vector3(0f, 2.8f, 0f), new Vector3(1.1f, 0.15f, 1.1f), statueMat);
+            // Copa / Urna neoclásica ornamental sobre el pedestal (sin figuras humanas)
+            CreatePrimitive("Urna_Pie", PrimitiveType.Cylinder, ornamentObj.transform,
+                new Vector3(0f, 2.20f, 0f), new Vector3(0.56f, 0.14f, 0.56f), statueMat);
+            CreatePrimitive("Urna_Cuerpo", PrimitiveType.Sphere, ornamentObj.transform,
+                new Vector3(0f, 2.58f, 0f), new Vector3(0.88f, 0.62f, 0.88f), statueMat);
+            CreatePrimitive("Urna_Cuello", PrimitiveType.Cylinder, ornamentObj.transform,
+                new Vector3(0f, 2.94f, 0f), new Vector3(0.48f, 0.14f, 0.48f), statueMat);
+            CreatePrimitive("Urna_Borde", PrimitiveType.Cylinder, ornamentObj.transform,
+                new Vector3(0f, 3.08f, 0f), new Vector3(0.96f, 0.06f, 0.96f), statueMat);
 
-            GameObject armL = CreatePrimitive("Statue_Arm_L", PrimitiveType.Capsule, statueObj.transform,
-                new Vector3(-0.35f, 3.8f, 0f), new Vector3(0.12f, 0.5f, 0.12f), statueMat);
-            armL.transform.rotation = Quaternion.Euler(0f, 0f, 35f);
-
-            GameObject armR = CreatePrimitive("Statue_Arm_R", PrimitiveType.Capsule, statueObj.transform,
-                new Vector3(0.35f, 3.8f, 0f), new Vector3(0.12f, 0.5f, 0.12f), statueMat);
-            armR.transform.rotation = Quaternion.Euler(0f, 0f, -35f);
+            // Remate esférico ornamental superior (farol/esfera clásica)
+            CreatePrimitive("Urna_Remate", PrimitiveType.Sphere, ornamentObj.transform,
+                new Vector3(0f, 3.32f, 0f), new Vector3(0.42f, 0.44f, 0.42f), statueMat);
         }
 
         private static void CreateReceptionDesk(string name, Transform parent, Vector3 pos, Material woodMat, Material goldMat, Material clothMat, Material lampGlassMat)

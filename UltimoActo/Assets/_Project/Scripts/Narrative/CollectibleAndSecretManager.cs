@@ -391,13 +391,13 @@ namespace UltimoActo.Narrative
             // "El Susurro tras el Espejo Nº 3"
             if (!IsUnlocked("sec_n1_whispering_mirror_duet"))
             {
-                // Nodo Paso 1 (SOLO VISIBLE EN 1929) en el Tocador Nº 3 de Elena (Zona 12: X=23.6, Z=34.4)
+                // Nodo Paso 1 (SOLO VISIBLE EN 1929) discretamente apoyado sobre la esquina derecha del Tocador Nº 3 (Zona 12)
                 if (GameObject.Find("SecretN1_Step1_1929_Tocador3") == null)
                 {
                     GameObject step1Obj = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     step1Obj.name = "SecretN1_Step1_1929_Tocador3";
-                    step1Obj.transform.position = new Vector3(23.6f, vestY + 1.18f, 34.4f);
-                    step1Obj.transform.localScale = new Vector3(0.28f, 0.22f, 0.12f);
+                    step1Obj.transform.position = new Vector3(25.75f, vestY + 0.87f, 35.12f);
+                    step1Obj.transform.localScale = new Vector3(0.09f, 0.045f, 0.14f);
                     step1Obj.GetComponent<Renderer>().sharedMaterial = matSecretLatch;
 
                     WorldCollectibleItem itemStep1 = step1Obj.AddComponent<WorldCollectibleItem>();
@@ -414,11 +414,11 @@ namespace UltimoActo.Narrative
                             "[COMUNICACIÓN POR VOZ]: Avísale a tu compañero en las Ruinas que ahora puede pulsar el Resorte Oculto del Tocador Nº 3 en la Sala de Tocadores (Zona 12).");
                 }
 
-                // Nodo Paso 2 (SOLO VISIBLE EN RUINAS) en el mismo Tocador Nº 3 (Zona 12: X=24.9, Z=34.4)
+                // Nodo Paso 2 (SOLO VISIBLE EN RUINAS) discretamente apoyado sobre la esquina izquierda del mismo Tocador Nº 3
                 SpawnCollectibleProp(
                     id: "sec_n1_whispering_mirror_duet",
-                    worldPos: new Vector3(24.9f, vestY + 1.18f, 34.4f),
-                    scale: new Vector3(0.30f, 0.24f, 0.14f),
+                    worldPos: new Vector3(25.75f, vestY + 0.87f, 33.68f),
+                    scale: new Vector3(0.10f, 0.05f, 0.15f),
                     mat: matPhotoPlateRuins,
                     vis: EraVisibilityMode.OnlyRuins,
                     needsSecretStep1: true);

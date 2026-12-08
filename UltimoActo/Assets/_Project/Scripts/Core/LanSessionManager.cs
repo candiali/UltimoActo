@@ -101,6 +101,10 @@ namespace UltimoActo.Core
             Instance = this;
             DontDestroyOnLoad(gameObject);
 
+            // Imprescindible para multijugador LAN y pruebas con 2 instancias en la misma máquina:
+            // permite que la ventana en segundo plano siga enviando sombra, posición y voz en tiempo real.
+            Application.runInBackground = true;
+
             discovery = GetComponent<LanRoomDiscovery>();
             if (discovery == null)
             {
@@ -460,13 +464,17 @@ namespace UltimoActo.Core
             }
 
             ShutdownNetworkIfActive();
-            if (discovery != null) discovery.StopAllDiscovery();
 
             sessionMode = LanSessionMode.Client;
             localPlayerEra = EraVisual.Ruins;
             connectedPlayers = 2;
             hostIpAddress = resolvedIp;
             gamePort = resolvedPort;
+
+            if (discovery != null)
+            {
+                discovery.MaintainClientPeerChannel(hostIpAddress);
+            }
 
             PlayerPrefs.SetString("NetworkRole", "Client");
             PlayerPrefs.SetString("LanHostIp", hostIpAddress);
@@ -540,12 +548,13 @@ namespace UltimoActo.Core
                 nm.NetworkConfig = new NetworkConfig();
             }
             nm.NetworkConfig.NetworkTransport = transport;
-            nm.NetworkConfig.ConnectionApproval = true;
+            // La validación de versión y sala llena (2/2) ya la realiza LanRoomDiscovery por UDP;
+            // desactivar ConnectionApproval evita que el handshake de Netcode quede bloqueado al cambiar de escena.
+            nm.NetworkConfig.ConnectionApproval = false;
 
             if (isHost)
             {
                 transport.SetConnectionData("0.0.0.0", port, "0.0.0.0");
-                nm.ConnectionApprovalCallback = OnNetcodeConnectionApproval;
             }
             else
             {

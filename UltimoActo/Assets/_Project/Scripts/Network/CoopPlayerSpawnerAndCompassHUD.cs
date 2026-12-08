@@ -85,6 +85,7 @@ namespace UltimoActo.Network
 
         private void Start()
         {
+            Application.runInBackground = true;
             BuildPartnerCompassHUD();
             SetupScenePlayerAndNetworkCallbacks();
 
@@ -92,6 +93,16 @@ namespace UltimoActo.Network
             {
                 LanSessionManager.Instance.OnConnectedPlayerCountChanged += OnPlayerCountChangedHandler;
                 LanSessionManager.Instance.OnRoomOpenedInGame += OnRoomOpenedInGameHandler;
+            }
+            if (LanRoomDiscovery.Instance != null)
+            {
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived -= OnDirectUdpPosePacketReceived;
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived += OnDirectUdpPosePacketReceived;
+            }
+            if (EraVisualManager.Instance != null)
+            {
+                EraVisualManager.Instance.OnEraChanged -= OnLocalEraChangedHandler;
+                EraVisualManager.Instance.OnEraChanged += OnLocalEraChangedHandler;
             }
         }
 
@@ -101,6 +112,14 @@ namespace UltimoActo.Network
             {
                 LanSessionManager.Instance.OnConnectedPlayerCountChanged -= OnPlayerCountChangedHandler;
                 LanSessionManager.Instance.OnRoomOpenedInGame -= OnRoomOpenedInGameHandler;
+            }
+            if (LanRoomDiscovery.Instance != null)
+            {
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived -= OnDirectUdpPosePacketReceived;
+            }
+            if (EraVisualManager.Instance != null)
+            {
+                EraVisualManager.Instance.OnEraChanged -= OnLocalEraChangedHandler;
             }
 
 #if ULTIMOACTO_NETCODE
@@ -214,6 +233,58 @@ namespace UltimoActo.Network
 #endif
         }
 
+        private void OnDirectUdpPosePacketReceived(string channelTag, byte[] payload)
+        {
+            if (channelTag != "POSE" || payload == null || payload.Length < 22) return;
+
+            try
+            {
+                float px = BitConverter.ToSingle(payload, 0);
+                float py = BitConverter.ToSingle(payload, 4);
+                float pz = BitConverter.ToSingle(payload, 8);
+                float yaw = BitConverter.ToSingle(payload, 12);
+                float pitch = BitConverter.ToSingle(payload, 16);
+                byte flags = payload[20];
+                int nameLen = payload[21];
+                string peerName = "Compañero";
+                if (nameLen > 0 && 22 + nameLen <= payload.Length)
+                {
+                    peerName = System.Text.Encoding.UTF8.GetString(payload, 22, nameLen);
+                }
+
+                bool flOn = (flags & 1) != 0;
+                EraVisual peerEra = ((flags & 2) != 0) ? EraVisual.Ruins : EraVisual.Glory1929;
+
+                ApplyIncomingPartnerPose(new Vector3(px, py, pz), yaw, pitch, flOn, peerEra, peerName);
+            }
+            catch { }
+        }
+
+        private void ApplyIncomingPartnerPose(
+            Vector3 worldPos,
+            float yaw,
+            float pitch,
+            bool flOn,
+            EraVisual peerEra,
+            string peerName)
+        {
+            DestroySimulatedPartnerIfPresent();
+
+            if (liveRemotePartnerInstance == null)
+            {
+                GameObject remObj = new GameObject($"CoopPartner_Shadow_{(peerEra == EraVisual.Glory1929 ? "ProtagonistaA_1929" : "ProtagonistaB_Ruins")}");
+                liveRemotePartnerInstance = remObj.AddComponent<NetworkCoopPlayer>();
+            }
+
+            liveRemotePartnerInstance.ApplyLiveNetworkTelemetry(
+                worldPos,
+                yaw,
+                pitch,
+                flOn,
+                peerEra,
+                peerName);
+        }
+
 #if ULTIMOACTO_NETCODE
         private void OnReceivedRemotePlayerPose(ulong senderClientId, FastBufferReader reader)
         {
@@ -233,21 +304,7 @@ namespace UltimoActo.Network
                 EraVisual peerEra = ((flags & 2) != 0) ? EraVisual.Ruins : EraVisual.Glory1929;
                 string peerName = peerNameFs.ToString();
 
-                DestroySimulatedPartnerIfPresent();
-
-                if (liveRemotePartnerInstance == null)
-                {
-                    GameObject remObj = new GameObject($"CoopPartner_NetPeer_{senderClientId}");
-                    liveRemotePartnerInstance = remObj.AddComponent<NetworkCoopPlayer>();
-                }
-
-                liveRemotePartnerInstance.ApplyLiveNetworkTelemetry(
-                    new Vector3(px, py, pz),
-                    yaw,
-                    pitch,
-                    flOn,
-                    peerEra,
-                    peerName);
+                ApplyIncomingPartnerPose(new Vector3(px, py, pz), yaw, pitch, flOn, peerEra, peerName);
             }
             catch { }
         }
@@ -255,6 +312,41 @@ namespace UltimoActo.Network
 
         private void BroadcastLocalPlayerPoseIfConnected()
         {
+            if (NetworkCoopPlayer.LocalPlayer == null) return;
+            if (Time.unscaledTime < nextPoseBroadcastTime) return;
+            nextPoseBroadcastTime = Time.unscaledTime + 0.04f; // 25 Hz
+
+            NetworkCoopPlayer local = NetworkCoopPlayer.LocalPlayer;
+            Vector3 pos = local.transform.position;
+            float yaw = local.transform.eulerAngles.y;
+            float pitch = local.SyncedCameraPitch;
+            byte flags = 0;
+            if (local.IsFlashlightActive) flags |= 1;
+            if (local.AssignedEra == EraVisual.Ruins) flags |= 2;
+            string cleanName = string.IsNullOrEmpty(local.DisplayName) ? "Investigador" : local.DisplayName;
+
+            // 1. Envío directo por UDP de baja latencia (LanRoomDiscovery) para garantizar que la Sombra siempre se vea
+            if (LanRoomDiscovery.Instance != null &&
+                LanSessionManager.Instance != null &&
+                LanSessionManager.Instance.CurrentMode != LanSessionMode.Solo)
+            {
+                byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(cleanName);
+                int nameLen = Mathf.Min(nameBytes.Length, 48);
+                byte[] udpPose = new byte[22 + nameLen];
+                Buffer.BlockCopy(BitConverter.GetBytes(pos.x), 0, udpPose, 0, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(pos.y), 0, udpPose, 4, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(pos.z), 0, udpPose, 8, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(yaw), 0, udpPose, 12, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(pitch), 0, udpPose, 16, 4);
+                udpPose[20] = flags;
+                udpPose[21] = (byte)nameLen;
+                if (nameLen > 0)
+                {
+                    Buffer.BlockCopy(nameBytes, 0, udpPose, 22, nameLen);
+                }
+                LanRoomDiscovery.Instance.SendRealtimePeerPacket("POSE", udpPose);
+            }
+
 #if ULTIMOACTO_NETCODE
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
             {
@@ -265,22 +357,11 @@ namespace UltimoActo.Network
             {
                 TryRegisterPoseMessagingHandler();
             }
-            if (NetworkCoopPlayer.LocalPlayer == null) return;
-            if (Time.unscaledTime < nextPoseBroadcastTime) return;
-            nextPoseBroadcastTime = Time.unscaledTime + 0.04f; // 25 Hz
 
             var cmm = NetworkManager.Singleton.CustomMessagingManager;
             if (cmm == null) return;
 
-            NetworkCoopPlayer local = NetworkCoopPlayer.LocalPlayer;
-            Vector3 pos = local.transform.position;
-            float yaw = local.transform.eulerAngles.y;
-            float pitch = local.SyncedCameraPitch;
-            byte flags = 0;
-            if (local.IsFlashlightActive) flags |= 1;
-            if (local.AssignedEra == EraVisual.Ruins) flags |= 2;
-            FixedString64Bytes nameFs = new FixedString64Bytes(
-                string.IsNullOrEmpty(local.DisplayName) ? "Investigador" : local.DisplayName);
+            FixedString64Bytes nameFs = new FixedString64Bytes(cleanName);
 
             using FastBufferWriter writer = new FastBufferWriter(128, Unity.Collections.Allocator.Temp);
             writer.WriteValueSafe(pos.x);
@@ -300,6 +381,18 @@ namespace UltimoActo.Network
                 cmm.SendNamedMessage(MsgCoopPlayerPose, NetworkManager.ServerClientId, writer, NetworkDelivery.Unreliable);
             }
 #endif
+        }
+
+        private void OnLocalEraChangedHandler(EraVisual newLocalEra)
+        {
+            if (simulatedPartnerInstance != null)
+            {
+                EraVisual partnerEra = newLocalEra == EraVisual.Glory1929 ? EraVisual.Ruins : EraVisual.Glory1929;
+                string partnerName = partnerEra == EraVisual.Glory1929
+                    ? "Daniela (Protagonista A)"
+                    : "Compañera (Protagonista B)";
+                simulatedPartnerInstance.ConfigureAsSimulatedPreviewPartner(partnerEra, partnerName);
+            }
         }
 
         /// <summary>
@@ -340,7 +433,9 @@ namespace UltimoActo.Network
             simulatedPartnerInstance = simObj.AddComponent<NetworkCoopPlayer>();
             EraVisual localEra = EraVisualManager.Instance != null ? EraVisualManager.Instance.CurrentEra : EraVisual.Glory1929;
             EraVisual partnerEra = localEra == EraVisual.Glory1929 ? EraVisual.Ruins : EraVisual.Glory1929;
-            string partnerName = partnerEra == EraVisual.Ruins ? "Compañero (Ruinas)" : "Compañero (1929)";
+            string partnerName = partnerEra == EraVisual.Glory1929
+                ? "Daniela (Protagonista A)"
+                : "Compañera (Protagonista B)";
 
             simulatedPartnerInstance.ConfigureAsSimulatedPreviewPartner(partnerEra, partnerName);
             simulatedOrbitAngle = 0f;

@@ -913,7 +913,7 @@ namespace UltimoActo.Editor
                     fPos + new Vector3(0f, 0.62f, 0f), new Vector3(5.1f, 0.05f, 5.1f), mats.crystalWater1929, l1929);
                 VisWorld("CourtyardFountain_Pedestal_1929", PrimitiveType.Cylinder, d1929,
                     fPos + new Vector3(0f, 1.15f, 0f), new Vector3(1.35f, 0.85f, 1.35f), mats.boiserieCream1929, l1929);
-                BuildBallerinaSculpture(d1929, "Courtyard_BallerinaStatue_1929", fPos + new Vector3(0f, 2.0f, 0f), mats.boiserieCream1929, mats.antiqueGold1929, false, l1929);
+                BuildCourtyardFountainCenterpiece(d1929, "Courtyard_FountainCenterpiece_1929", fPos + new Vector3(0f, 2.0f, 0f), mats.boiserieCream1929, mats.antiqueGold1929, mats.crystalWater1929, false, l1929);
 
                 float[] roseX = { -5.2f, 5.2f };
                 float[] roseZ = { -21.0f, -15.5f, -10.0f };
@@ -940,7 +940,7 @@ namespace UltimoActo.Editor
                     fPos + new Vector3(0f, 0.69f, 0f), new Vector3(5.65f, 0.03f, 5.65f), mats.mossAndIvyRuins, lRuins);
                 VisWorld("CourtyardFountain_Pedestal_Ruins", PrimitiveType.Cylinder, dRuins,
                     fPos + new Vector3(0f, 1.15f, 0f), new Vector3(1.35f, 0.85f, 1.35f), mats.wallCrackedRuins, lRuins);
-                BuildBallerinaSculpture(dRuins, "Courtyard_BallerinaStatue_Ruins", fPos + new Vector3(0f, 1.98f, 0f), mats.wallCrackedRuins, mats.mossAndIvyRuins, true, lRuins);
+                BuildCourtyardFountainCenterpiece(dRuins, "Courtyard_FountainCenterpiece_Ruins", fPos + new Vector3(0f, 1.98f, 0f), mats.wallCrackedRuins, mats.mossAndIvyRuins, mats.waterPuddleRuins, true, lRuins);
 
                 foreach (float rx in roseX)
                 {
@@ -1460,23 +1460,29 @@ namespace UltimoActo.Editor
             }
         }
 
-        private static void BuildBallerinaSculpture(Transform parent, string name, Vector3 basePos, Material bodyMat, Material accentMat, bool ruined, int layer)
+        private static void BuildCourtyardFountainCenterpiece(Transform parent, string name, Vector3 basePos, Material bodyMat, Material accentMat, Material waterMat, bool ruined, int layer)
         {
             GameObject s = new GameObject(name);
             s.transform.SetParent(parent, false);
             s.transform.position = basePos;
             s.layer = layer;
-            if (ruined) s.transform.localRotation = Quaternion.Euler(11f, 18f, -14f);
+            if (ruined) s.transform.localRotation = Quaternion.Euler(4f, 15f, -5f);
 
-            VisLocal("Supporting_Leg", PrimitiveType.Capsule, s.transform, new Vector3(0f, 0.48f, 0f), new Vector3(0.11f, 0.48f, 0.11f), bodyMat, layer);
-            GameObject arabesqueLeg = VisLocal("Arabesque_Leg", PrimitiveType.Capsule, s.transform, new Vector3(0f, 0.92f, -0.45f), new Vector3(0.10f, 0.44f, 0.10f), bodyMat, layer);
-            arabesqueLeg.transform.localRotation = Quaternion.Euler(78f, 0f, 0f);
-            VisLocal("Tutu_Skirt", PrimitiveType.Cylinder, s.transform, new Vector3(0f, 0.96f, 0f), new Vector3(0.78f, 0.05f, 0.78f), accentMat, layer);
-            VisLocal("Torso", PrimitiveType.Capsule, s.transform, new Vector3(0f, 1.32f, 0.08f), new Vector3(0.22f, 0.34f, 0.18f), bodyMat, layer);
+            // Taza superior escalonada de fuente clásica (sin estatuas)
+            VisLocal("Fountain_LowerColumn", PrimitiveType.Cylinder, s.transform, new Vector3(0f, 0.35f, 0f), new Vector3(0.68f, 0.35f, 0.68f), bodyMat, layer);
+            VisLocal("Fountain_UpperBasin", PrimitiveType.Cylinder, s.transform, new Vector3(0f, 0.72f, 0f), new Vector3(2.15f, 0.14f, 2.15f), bodyMat, layer);
+            VisLocal("Fountain_UpperRim", PrimitiveType.Cylinder, s.transform, new Vector3(0f, 0.84f, 0f), new Vector3(2.28f, 0.06f, 2.28f), accentMat, layer);
+
             if (!ruined)
             {
-                VisLocal("Head", PrimitiveType.Sphere, s.transform, new Vector3(0f, 1.78f, 0.14f), new Vector3(0.20f, 0.23f, 0.20f), bodyMat, layer);
-                VisLocal("Crown", PrimitiveType.Cylinder, s.transform, new Vector3(0f, 1.91f, 0.14f), new Vector3(0.12f, 0.03f, 0.12f), accentMat, layer);
+                VisLocal("Fountain_UpperWater", PrimitiveType.Cylinder, s.transform, new Vector3(0f, 0.82f, 0f), new Vector3(1.96f, 0.03f, 1.96f), waterMat, layer);
+                VisLocal("Fountain_TopSpire", PrimitiveType.Cylinder, s.transform, new Vector3(0f, 1.15f, 0f), new Vector3(0.38f, 0.36f, 0.38f), bodyMat, layer);
+                VisLocal("Fountain_GoldFinial", PrimitiveType.Sphere, s.transform, new Vector3(0f, 1.62f, 0f), new Vector3(0.42f, 0.42f, 0.42f), accentMat, layer);
+            }
+            else
+            {
+                VisLocal("Fountain_BrokenSpire", PrimitiveType.Cylinder, s.transform, new Vector3(0.06f, 1.02f, -0.04f), new Vector3(0.36f, 0.24f, 0.36f), bodyMat, layer);
+                VisLocal("Fountain_MossCap", PrimitiveType.Sphere, s.transform, new Vector3(0.05f, 1.24f, -0.04f), new Vector3(0.44f, 0.22f, 0.44f), accentMat, layer);
             }
         }
 

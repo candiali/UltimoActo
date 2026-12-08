@@ -43,12 +43,12 @@ namespace UltimoActo.Network
         public const int JitterBufferStartSamples = 960; // 60 ms de pre-buffer para absorber jitter de red
 
         [Header("Opciones de Voz")]
-        [SerializeField] private bool pushToTalkMode = true; // true = Pulsar [V], false = Micrófono abierto
+        [SerializeField] private bool pushToTalkMode = false; // Por defecto Micrófono abierto para que se escuchen de inmediato (también soporta [V])
         [SerializeField] private int selectedMicIndex = 0;
         [Range(0f, 2f)]
-        [SerializeField] private float inputGain = 1.15f;
+        [SerializeField] private float inputGain = 1.35f;
         [Range(0f, 2f)]
-        [SerializeField] private float outputVolume = 1.0f;
+        [SerializeField] private float outputVolume = 1.25f;
         [SerializeField] private bool muteRemotePlayer = false;
         [SerializeField] private bool experimentalEraEffect = false; // Por defecto false (comunicación clara)
         [SerializeField] private bool basicEchoSuppression = true;
@@ -75,17 +75,24 @@ namespace UltimoActo.Network
         private float remoteVoiceLevel;
         private float remoteSpeakingHoldTimer;
 
-        // Reproducción y Jitter Buffer en el receptor
+        // Reproducción continua mediante OnAudioFilterRead + Jitter Buffer Thread-Safe con Resampling (16 kHz -> OutputRate)
+        private readonly object jitterLock = new object();
         private AudioSource playbackAudioSource;
         private AudioEchoFilter eraEchoFilter;
         private AudioLowPassFilter eraLowPassFilter;
-        private AudioClip streamingPlaybackClip;
+        private AudioClip dummyCarrierClip;
         private float[] jitterRingBuffer;
         private int jitterWriteIndex;
         private int jitterReadIndex;
         private int jitterBufferedSamples;
+        private float fractionalReadOffset;
+        private float lastOutputSample;
+        private int dspOutputSampleRate = 48000;
         private bool jitterPrimed;
         private ushort outgoingSequence;
+        private ushort lastReceivedSequence = 65535;
+        private bool hasReceivedAnyVoiceFrame;
+        private float agcRunningPeak = 0.15f;
 
         // Mensajería Netcode
         private bool voiceHandlerRegistered;
@@ -152,7 +159,9 @@ namespace UltimoActo.Network
                 return;
             }
             Instance = this;
+            Application.runInBackground = true;
 
+            dspOutputSampleRate = Mathf.Max(16000, AudioSettings.outputSampleRate);
             jitterRingBuffer = new float[SampleRate * PlaybackRingSeconds];
             LoadSavedVoicePreferences();
         }
@@ -164,20 +173,31 @@ namespace UltimoActo.Network
             RefreshMicrophoneDeviceList();
             StartMicrophoneCapture();
             TryRegisterNetcodeVoiceHandler();
+
+            if (LanRoomDiscovery.Instance != null)
+            {
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived -= OnDirectUdpPeerPacketReceived;
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived += OnDirectUdpPeerPacketReceived;
+            }
         }
 
         private void OnDestroy()
         {
             StopMicrophoneCapture();
             UnregisterNetcodeVoiceHandler();
+            if (LanRoomDiscovery.Instance != null)
+            {
+                LanRoomDiscovery.Instance.OnRealtimePeerPacketReceived -= OnDirectUdpPeerPacketReceived;
+            }
             if (Instance == this) Instance = null;
         }
 
         private void LoadSavedVoicePreferences()
         {
-            pushToTalkMode = PlayerPrefs.GetInt("UltimoActo_Voice_PTT", 1) == 1;
-            inputGain = Mathf.Clamp(PlayerPrefs.GetFloat("UltimoActo_Voice_InGain", 1.15f), 0.2f, 2.0f);
-            outputVolume = Mathf.Clamp(PlayerPrefs.GetFloat("UltimoActo_Voice_OutVol", 1.0f), 0.0f, 2.0f);
+            // Por defecto Micrófono Abierto (0) para que ambos jugadores se oigan sin tener que mantener [V]
+            pushToTalkMode = PlayerPrefs.GetInt("UltimoActo_Voice_PTT_V2", 0) == 1;
+            inputGain = Mathf.Clamp(PlayerPrefs.GetFloat("UltimoActo_Voice_InGain", 1.35f), 0.4f, 2.0f);
+            outputVolume = Mathf.Clamp(PlayerPrefs.GetFloat("UltimoActo_Voice_OutVol", 1.25f), 0.2f, 2.0f);
             muteRemotePlayer = PlayerPrefs.GetInt("UltimoActo_Voice_MuteRemote", 0) == 1;
             experimentalEraEffect = PlayerPrefs.GetInt("UltimoActo_Voice_EraFX", 0) == 1;
             basicEchoSuppression = PlayerPrefs.GetInt("UltimoActo_Voice_EchoSup", 1) == 1;
@@ -185,7 +205,7 @@ namespace UltimoActo.Network
 
         private void SaveVoicePreferences()
         {
-            PlayerPrefs.SetInt("UltimoActo_Voice_PTT", pushToTalkMode ? 1 : 0);
+            PlayerPrefs.SetInt("UltimoActo_Voice_PTT_V2", pushToTalkMode ? 1 : 0);
             PlayerPrefs.SetFloat("UltimoActo_Voice_InGain", inputGain);
             PlayerPrefs.SetFloat("UltimoActo_Voice_OutVol", outputVolume);
             PlayerPrefs.SetInt("UltimoActo_Voice_MuteRemote", muteRemotePlayer ? 1 : 0);
@@ -444,36 +464,52 @@ namespace UltimoActo.Network
                     continue;
                 }
 
-                // Calcular energía RMS del bloque de 20 ms
-                float sumSq = 0f;
-                float effectiveGain = inputGain;
-
-                // Cancelación/supresión básica de eco: si el compañero está hablando por nuestros altavoces,
-                // elevamos el umbral de la puerta de ruido y atenuamos ligeramente la entrada
-                if (basicEchoSuppression && isRemoteSpeaking && !loopbackTestMode)
-                {
-                    effectiveGain *= 0.65f;
-                }
-
+                // Calcular pico y energía RMS del bloque de 20 ms con control automático de ganancia (AGC)
+                float rawPeak = 0.001f;
                 for (int i = 0; i < FrameSamples; i++)
                 {
-                    float s = Mathf.Clamp(captureFrameFloat[i] * effectiveGain, -1f, 1f);
+                    float abs = Mathf.Abs(captureFrameFloat[i]);
+                    if (abs > rawPeak) rawPeak = abs;
+                }
+
+                // Si el micrófono de Windows entrega señal muy baja, el AGC la amplifica suavemente (hasta 3.2x)
+                if (rawPeak > 0.003f)
+                {
+                    agcRunningPeak = Mathf.Lerp(agcRunningPeak, rawPeak, 0.12f);
+                }
+                float agcBoost = Mathf.Clamp(0.32f / Mathf.Max(0.08f, agcRunningPeak), 1.0f, 3.2f);
+                float effectiveGain = inputGain * agcBoost;
+
+                // Cancelación/supresión básica de eco: si el compañero está hablando por nuestros altavoces,
+                // elevamos ligeramente el umbral de la puerta de ruido
+                if (basicEchoSuppression && isRemoteSpeaking && !loopbackTestMode)
+                {
+                    effectiveGain *= 0.75f;
+                }
+
+                float sumSq = 0f;
+                for (int i = 0; i < FrameSamples; i++)
+                {
+                    // Limitador suave (soft-clipper) para que nunca distorsione aunque se hable fuerte
+                    float amplified = captureFrameFloat[i] * effectiveGain;
+                    float s = Mathf.Clamp(amplified / (1f + 0.35f * Mathf.Abs(amplified)), -0.98f, 0.98f);
                     captureFrameFloat[i] = s;
                     sumSq += s * s;
                 }
 
                 float rms = Mathf.Sqrt(sumSq / FrameSamples);
-                float gateThreshold = (!pushToTalkMode)
-                    ? (basicEchoSuppression && isRemoteSpeaking ? 0.024f : 0.012f)
-                    : 0.004f;
+                bool vKeyHeld = IsPushToTalkKeyPressed();
+                float gateThreshold = (!pushToTalkMode && !vKeyHeld)
+                    ? (basicEchoSuppression && isRemoteSpeaking ? 0.010f : 0.0032f)
+                    : 0.0015f;
 
-                if (rms >= gateThreshold || pushToTalkMode)
+                if (rms >= gateThreshold || vKeyHeld)
                 {
-                    if (rms >= 0.005f || pushToTalkMode)
+                    if (rms >= 0.003f || vKeyHeld)
                     {
-                        localVoiceLevel = Mathf.Clamp01(rms * 8.5f);
+                        localVoiceLevel = Mathf.Clamp01(rms * 6.5f);
                         isLocalSpeaking = true;
-                        localSpeakingHoldTimer = 0.22f;
+                        localSpeakingHoldTimer = 0.28f;
                     }
 
                     // Compresión PCM 16-bit firmada (16 kHz mono, 640 bytes por paquete de 20 ms)
@@ -490,8 +526,11 @@ namespace UltimoActo.Network
                 // Micrófono abierto
                 return true;
             }
+            return IsPushToTalkKeyPressed();
+        }
 
-            // Pulsar para hablar con [V]
+        private static bool IsPushToTalkKeyPressed()
+        {
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null && Keyboard.current.vKey.isPressed)
             {
@@ -593,11 +632,24 @@ namespace UltimoActo.Network
                 ReceiveEncodedVoiceFrame(pcm16Data, FrameSamples);
             }
 
+            int payloadLen = pcm16Data.Length;
+
+            // 1. Envío directo por UDP de baja latencia (LanRoomDiscovery) para garantizar audio fluido 100%
+            if (LanRoomDiscovery.Instance != null)
+            {
+                byte[] udpVoicePacket = new byte[4 + payloadLen];
+                udpVoicePacket[0] = (byte)(outgoingSequence & 0xFF);
+                udpVoicePacket[1] = (byte)((outgoingSequence >> 8) & 0xFF);
+                udpVoicePacket[2] = (byte)(FrameSamples & 0xFF);
+                udpVoicePacket[3] = (byte)((FrameSamples >> 8) & 0xFF);
+                Buffer.BlockCopy(pcm16Data, 0, udpVoicePacket, 4, payloadLen);
+                LanRoomDiscovery.Instance.SendRealtimePeerPacket("VOICE", udpVoicePacket);
+            }
+
 #if ULTIMOACTO_NETCODE
             var nm = NetworkManager.Singleton;
             if (nm == null || !nm.IsListening || nm.CustomMessagingManager == null) return;
 
-            int payloadLen = pcm16Data.Length;
             if (nm.IsServer || nm.IsHost)
             {
                 foreach (ulong clientId in nm.ConnectedClientsIds)
@@ -633,6 +685,34 @@ namespace UltimoActo.Network
 #endif
         }
 
+        private void OnDirectUdpPeerPacketReceived(string channelTag, byte[] payload)
+        {
+            if (channelTag != "VOICE" || payload == null || payload.Length < 6) return;
+
+            ushort seq = (ushort)(payload[0] | (payload[1] << 8));
+            ushort sampleCount = (ushort)(payload[2] | (payload[3] << 8));
+            if (sampleCount == 0 || sampleCount > 1024) return;
+            int byteLen = sampleCount * 2;
+            if (payload.Length < 4 + byteLen) return;
+
+            if (IsDuplicateVoiceSequence(seq)) return;
+
+            byte[] pcmBuffer = new byte[byteLen];
+            Buffer.BlockCopy(payload, 4, pcmBuffer, 0, byteLen);
+            ReceiveEncodedVoiceFrame(pcmBuffer, sampleCount);
+        }
+
+        private bool IsDuplicateVoiceSequence(ushort seq)
+        {
+            if (hasReceivedAnyVoiceFrame && seq == lastReceivedSequence)
+            {
+                return true;
+            }
+            hasReceivedAnyVoiceFrame = true;
+            lastReceivedSequence = seq;
+            return false;
+        }
+
 #if ULTIMOACTO_NETCODE
         private void OnNetcodeVoiceFrameReceived(ulong senderClientId, FastBufferReader reader)
         {
@@ -651,6 +731,8 @@ namespace UltimoActo.Network
                 byte[] buffer = new byte[byteLen];
                 reader.ReadBytesSafe(ref buffer, byteLen);
 
+                if (IsDuplicateVoiceSequence(seq)) return;
+
                 ReceiveEncodedVoiceFrame(buffer, sampleCount);
             }
             catch { }
@@ -661,56 +743,81 @@ namespace UltimoActo.Network
         {
             if (muteRemotePlayer) return;
 
-            DecodePcm16ToJitterBuffer(
-                pcm16Bytes,
-                0,
-                sampleCount,
-                outputVolume,
-                jitterRingBuffer,
-                ref jitterWriteIndex,
-                ref jitterBufferedSamples,
-                ref jitterReadIndex,
-                out float rms);
-
-            if (jitterBufferedSamples >= JitterBufferStartSamples)
+            float rms;
+            lock (jitterLock)
             {
-                jitterPrimed = true;
+                DecodePcm16ToJitterBuffer(
+                    pcm16Bytes,
+                    0,
+                    sampleCount,
+                    outputVolume,
+                    jitterRingBuffer,
+                    ref jitterWriteIndex,
+                    ref jitterBufferedSamples,
+                    ref jitterReadIndex,
+                    out rms);
+
+                if (jitterBufferedSamples >= JitterBufferStartSamples)
+                {
+                    jitterPrimed = true;
+                }
+
+                // Si el buffer acumula más de 260 ms por un tirón de red, recortamos al valor óptimo para evitar retraso
+                int maxAllowedLatencySamples = SampleRate / 4; // 250 ms
+                if (jitterBufferedSamples > maxAllowedLatencySamples)
+                {
+                    int drop = jitterBufferedSamples - JitterBufferStartSamples;
+                    jitterReadIndex = (jitterReadIndex + drop) % jitterRingBuffer.Length;
+                    jitterBufferedSamples = JitterBufferStartSamples;
+                }
             }
 
-            // Si el buffer acumula más de 220 ms por un tirón de red, recortamos al valor óptimo para evitar retraso
-            int maxAllowedLatencySamples = SampleRate / 4; // 250 ms
-            if (jitterBufferedSamples > maxAllowedLatencySamples)
+            if (playbackAudioSource != null && !playbackAudioSource.isPlaying)
             {
-                int drop = jitterBufferedSamples - JitterBufferStartSamples;
-                jitterReadIndex = (jitterReadIndex + drop) % jitterRingBuffer.Length;
-                jitterBufferedSamples = JitterBufferStartSamples;
+                playbackAudioSource.Play();
             }
 
-            remoteVoiceLevel = Mathf.Clamp01(rms * 8.5f);
+            remoteVoiceLevel = Mathf.Clamp01(rms * 6.5f);
             isRemoteSpeaking = true;
-            remoteSpeakingHoldTimer = 0.26f;
+            remoteSpeakingHoldTimer = 0.30f;
         }
 
         // ====================================================================
-        // REPRODUCCIÓN EN AUDIOSOURCE CON AUDIOCLIP EN STREAMING + EFECTO POR ÉPOCA
+        // REPRODUCCIÓN CONTINUA THREAD-SAFE CON ONAUDIOFILTERREAD + RESAMPLING
         // ====================================================================
         private void SetupStreamingPlaybackAudioSource()
         {
-            GameObject speakerObj = new GameObject("RemoteVoice_StreamingSpeaker");
-            speakerObj.transform.SetParent(transform, false);
+            dspOutputSampleRate = Mathf.Max(16000, AudioSettings.outputSampleRate);
 
-            playbackAudioSource = speakerObj.AddComponent<AudioSource>();
-            playbackAudioSource.playOnAwake = false;
+            playbackAudioSource = gameObject.GetComponent<AudioSource>();
+            if (playbackAudioSource == null)
+            {
+                playbackAudioSource = gameObject.AddComponent<AudioSource>();
+            }
+            playbackAudioSource.playOnAwake = true;
             playbackAudioSource.loop = true;
             playbackAudioSource.spatialBlend = 0f; // Comunicación clara 2D por defecto
-            playbackAudioSource.volume = Mathf.Clamp01(outputVolume * 0.85f);
+            playbackAudioSource.volume = 1.0f;
+            playbackAudioSource.ignoreListenerPause = true;
+
+            // Clip portador silencioso para mantener activo el pipeline DSP de OnAudioFilterRead sin cortes de bucle
+            int carrierSamples = dspOutputSampleRate;
+            dummyCarrierClip = AudioClip.Create("LanVoice_Carrier", carrierSamples, 1, dspOutputSampleRate, false);
+            float[] silence = new float[carrierSamples];
+            for (int i = 0; i < carrierSamples; i++) silence[i] = 0.00001f;
+            dummyCarrierClip.SetData(silence, 0);
+
+            playbackAudioSource.clip = dummyCarrierClip;
+            playbackAudioSource.Play();
 
             // Filtros para la opción experimental de efecto sutil por época (eco y lejanía en las Ruinas)
-            eraLowPassFilter = speakerObj.AddComponent<AudioLowPassFilter>();
+            eraLowPassFilter = gameObject.GetComponent<AudioLowPassFilter>();
+            if (eraLowPassFilter == null) eraLowPassFilter = gameObject.AddComponent<AudioLowPassFilter>();
             eraLowPassFilter.cutoffFrequency = 5200f;
             eraLowPassFilter.enabled = false;
 
-            eraEchoFilter = speakerObj.AddComponent<AudioEchoFilter>();
+            eraEchoFilter = gameObject.GetComponent<AudioEchoFilter>();
+            if (eraEchoFilter == null) eraEchoFilter = gameObject.AddComponent<AudioEchoFilter>();
             eraEchoFilter.delay = 115f;
             eraEchoFilter.decayRatio = 0.28f;
             eraEchoFilter.wetMix = 0.24f;
@@ -718,55 +825,82 @@ namespace UltimoActo.Network
             eraEchoFilter.enabled = false;
 
             ApplyEraSpatialEffectSettings();
-
-            streamingPlaybackClip = AudioClip.Create(
-                "LanVoice_JitterStream",
-                SampleRate * PlaybackRingSeconds,
-                1,
-                SampleRate,
-                true,
-                OnStreamingAudioRead);
-
-            playbackAudioSource.clip = streamingPlaybackClip;
-            playbackAudioSource.Play();
         }
 
-        private void OnStreamingAudioRead(float[] data)
+        private void OnAudioFilterRead(float[] data, int channels)
         {
-            int count = data.Length;
-            if (muteRemotePlayer || !jitterPrimed || jitterBufferedSamples <= 0)
+            int totalFloats = data.Length;
+            if (muteRemotePlayer || jitterRingBuffer == null || channels <= 0)
             {
-                Array.Clear(data, 0, count);
-                if (jitterBufferedSamples <= 0)
-                {
-                    jitterPrimed = false;
-                }
+                Array.Clear(data, 0, totalFloats);
                 return;
             }
 
+            float step = (float)SampleRate / Mathf.Max(16000, dspOutputSampleRate);
             int ringLen = jitterRingBuffer.Length;
-            for (int i = 0; i < count; i++)
+
+            lock (jitterLock)
             {
-                if (jitterBufferedSamples > 0)
+                if (!jitterPrimed || jitterBufferedSamples <= 1)
                 {
-                    data[i] = jitterRingBuffer[jitterReadIndex];
-                    jitterReadIndex = (jitterReadIndex + 1) % ringLen;
-                    jitterBufferedSamples--;
+                    Array.Clear(data, 0, totalFloats);
+                    if (jitterBufferedSamples <= 0)
+                    {
+                        jitterPrimed = false;
+                        fractionalReadOffset = 0f;
+                    }
+                    lastOutputSample = 0f;
+                    return;
                 }
-                else
+
+                for (int i = 0; i < totalFloats; i += channels)
                 {
-                    data[i] = 0f;
-                    jitterPrimed = false;
+                    if (jitterBufferedSamples <= 1)
+                    {
+                        // Suavizado final para evitar chasquidos al terminar una frase
+                        lastOutputSample *= 0.82f;
+                        for (int c = 0; c < channels; c++)
+                        {
+                            data[i + c] = lastOutputSample;
+                        }
+                        jitterPrimed = false;
+                        fractionalReadOffset = 0f;
+                        continue;
+                    }
+
+                    int idx0 = jitterReadIndex;
+                    int idx1 = (idx0 + 1) % ringLen;
+                    float s0 = jitterRingBuffer[idx0];
+                    float s1 = jitterRingBuffer[idx1];
+                    float sample = s0 + (s1 - s0) * fractionalReadOffset;
+                    lastOutputSample = sample;
+
+                    for (int c = 0; c < channels; c++)
+                    {
+                        data[i + c] = sample;
+                    }
+
+                    fractionalReadOffset += step;
+                    while (fractionalReadOffset >= 1.0f && jitterBufferedSamples > 0)
+                    {
+                        fractionalReadOffset -= 1.0f;
+                        jitterReadIndex = (jitterReadIndex + 1) % ringLen;
+                        jitterBufferedSamples--;
+                    }
                 }
             }
         }
 
         private void ClearJitterBuffer()
         {
-            jitterBufferedSamples = 0;
-            jitterReadIndex = 0;
-            jitterWriteIndex = 0;
-            jitterPrimed = false;
+            lock (jitterLock)
+            {
+                jitterBufferedSamples = 0;
+                jitterReadIndex = 0;
+                jitterWriteIndex = 0;
+                fractionalReadOffset = 0f;
+                jitterPrimed = false;
+            }
         }
 
         private void ApplyEraSpatialEffectSettings()

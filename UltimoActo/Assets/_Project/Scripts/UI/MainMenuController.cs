@@ -675,27 +675,44 @@ namespace UltimoActo.UI
             // Actualizar coopPanel para ser el modal de "CREAR SALA" con campos de Nombre de Sala y Nombre de Jugador
             if (coopPanel != null && inputHostRoomName == null)
             {
+                Color wineBg = new Color(0.18f, 0.045f, 0.065f, 0.97f);
+                Transform oldBorder = coopPanel.transform.Find("Gold_Modal_Border");
+                if (oldBorder != null) Destroy(oldBorder.gameObject);
+
+                Image cBg = coopPanel.GetComponent<Image>();
+                if (cBg != null) cBg.color = wineBg;
+                Outline cOut = coopPanel.GetComponent<Outline>() ?? coopPanel.AddComponent<Outline>();
+                cOut.effectColor = new Color(ColOperaGold.r, ColOperaGold.g, ColOperaGold.b, 0.75f);
+                cOut.effectDistance = new Vector2(2f, -2f);
+
                 RectTransform crt = coopPanel.GetComponent<RectTransform>();
-                if (crt != null) crt.sizeDelta = new Vector2(680f, 540f);
+                if (crt != null) crt.sizeDelta = new Vector2(880f, 560f);
 
                 Transform oldBtns = coopPanel.transform.Find("Coop_Buttons_Column");
                 if (oldBtns != null) oldBtns.gameObject.SetActive(false);
 
                 inputHostRoomName = CreateStyledInputField("Input_HostRoomName", coopPanel.transform,
-                    "Nombre de la Sala:", "Academia Vesper — Sala LAN", new Vector2(0f, 105f));
+                    "Nombre de la Sala:", "Academia Vesper — Sala LAN", new Vector2(-145f, 108f));
                 inputHostPlayerName = CreateStyledInputField("Input_HostPlayerName", coopPanel.transform,
-                    "Nombre del Anfitrión:", "Investigador 1929", new Vector2(0f, 25f));
+                    "Nombre del Anfitrión:", "Clara Vance", new Vector2(-145f, 28f));
+
+                CreateProtagonistCard(coopPanel.transform,
+                    "Portraits/Concept_Protagonista_A",
+                    new Rect(0.28f, 0.42f, 0.20f, 0.50f),
+                    "CLARA VANCE",
+                    "Eres Clara Vance (Época 1929)\nArchivista e investigadora documental.",
+                    new Vector2(280f, 35f));
 
                 hostNightAndVersionInfoTMP = CreateStyledText("Host_InfoSummary", coopPanel.transform,
-                    new Vector2(0f, -65f), new Vector2(580f, 75f), 14f, TextAlignmentOptions.TopLeft, ColOperaIvory);
+                    new Vector2(-145f, -68f), new Vector2(440f, 82f), 14f, TextAlignmentOptions.TopLeft, ColOperaIvory);
 
                 hostStatusTMP = CreateStyledText("Host_StatusAndFirewall", coopPanel.transform,
-                    new Vector2(0f, -135f), new Vector2(580f, 48f), 13f, TextAlignmentOptions.Center, ColStatusOk);
+                    new Vector2(0f, -145f), new Vector2(760f, 48f), 13.5f, TextAlignmentOptions.Center, ColStatusOk);
 
                 btnCreateRoom = CreateStyledButton("Btn_ConfirmCreateRoom", coopPanel.transform,
-                    "ABRIR SALA Y ENTRAR (1929)", new Vector2(-145f, -210f), new Vector2(270f, 46f));
+                    "ABRIR SALA Y ENTRAR (1929)", new Vector2(-150f, -215f), new Vector2(280f, 46f));
                 btnBackCoop = CreateStyledButton("Btn_BackCreateRoom", coopPanel.transform,
-                    "VOLVER", new Vector2(165f, -210f), new Vector2(230f, 46f));
+                    "VOLVER", new Vector2(165f, -215f), new Vector2(230f, 46f));
             }
 
             // Crear joinLanPanel ("UNIRSE A SALA") con lista automática LAN, Buscar de nuevo, Firewall y respaldo IP
@@ -706,22 +723,13 @@ namespace UltimoActo.UI
             jrt.anchorMax = new Vector2(0.5f, 0.5f);
             jrt.pivot = new Vector2(0.5f, 0.5f);
             jrt.anchoredPosition = Vector2.zero;
-            jrt.sizeDelta = new Vector2(820f, 650f);
+            jrt.sizeDelta = new Vector2(980f, 650f);
 
             Image jBg = joinLanPanel.AddComponent<Image>();
-            jBg.color = ColOperaDarkBg;
-
-            GameObject border = new GameObject("Gold_Modal_Border");
-            border.transform.SetParent(joinLanPanel.transform, false);
-            RectTransform bRect = border.AddComponent<RectTransform>();
-            bRect.anchorMin = Vector2.zero;
-            bRect.anchorMax = Vector2.one;
-            bRect.offsetMin = new Vector2(-1.5f, -1.5f);
-            bRect.offsetMax = new Vector2(1.5f, 1.5f);
-            Image bImg = border.AddComponent<Image>();
-            bImg.color = new Color(ColOperaGold.r, ColOperaGold.g, ColOperaGold.b, 0.7f);
-            bImg.raycastTarget = false;
-            border.transform.SetAsFirstSibling();
+            jBg.color = new Color(0.18f, 0.045f, 0.065f, 0.97f);
+            Outline jOut = joinLanPanel.AddComponent<Outline>();
+            jOut.effectColor = new Color(ColOperaGold.r, ColOperaGold.g, ColOperaGold.b, 0.75f);
+            jOut.effectDistance = new Vector2(2f, -2f);
 
             CreateStyledText("Join_Title", joinLanPanel.transform, new Vector2(0f, 282f), new Vector2(740f, 36f),
                 22f, TextAlignmentOptions.Center, ColOperaIvory, FontStyles.Bold).text = "UNIRSE A SALA EN RED LOCAL";
@@ -729,10 +737,17 @@ namespace UltimoActo.UI
                 14f, TextAlignmentOptions.Center, ColOperaGold).text = "Invitado: Época Actual (Ruinas de la Academia) · Haz clic en una sala para entrar";
 
             inputClientPlayerName = CreateStyledInputField("Input_ClientPlayerName", joinLanPanel.transform,
-                "Tu Nombre:", "Investigador Ruinas", new Vector2(0f, 196f));
+                "Tu Nombre:", "Lucía Mercier", new Vector2(-120f, 196f));
+
+            CreateProtagonistCard(joinLanPanel.transform,
+                "Portraits/Concept_Protagonista_B",
+                new Rect(0.15f, 0.42f, 0.20f, 0.50f),
+                "LUCÍA MERCIER",
+                "Eres Lucía Mercier (Época Ruinas)\nFotógrafa y reportera de campo.",
+                new Vector2(345f, 65f));
 
             joinStatusTMP = CreateStyledText("Join_StatusBanner", joinLanPanel.transform,
-                new Vector2(0f, 142f), new Vector2(720f, 36f), 14.5f, TextAlignmentOptions.Center, ColStatusOk, FontStyles.Bold);
+                new Vector2(-120f, 142f), new Vector2(600f, 36f), 14.5f, TextAlignmentOptions.Center, ColStatusOk, FontStyles.Bold);
 
             // Contenedor de la lista de salas encontradas en LAN
             GameObject listObj = new GameObject("DiscoveredRooms_List");
@@ -741,8 +756,8 @@ namespace UltimoActo.UI
             roomListContainer.anchorMin = new Vector2(0.5f, 0.5f);
             roomListContainer.anchorMax = new Vector2(0.5f, 0.5f);
             roomListContainer.pivot = new Vector2(0.5f, 0.5f);
-            roomListContainer.anchoredPosition = new Vector2(0f, -10f);
-            roomListContainer.sizeDelta = new Vector2(700f, 250f);
+            roomListContainer.anchoredPosition = new Vector2(-120f, -10f);
+            roomListContainer.sizeDelta = new Vector2(600f, 240f);
 
             Image listBg = listObj.AddComponent<Image>();
             listBg.color = new Color(0.03f, 0.015f, 0.02f, 0.75f);
@@ -796,6 +811,58 @@ namespace UltimoActo.UI
                 "VOLVER", new Vector2(235f, -265f), new Vector2(220f, 44f));
 
             joinLanPanel.SetActive(false);
+        }
+
+        private void CreateProtagonistCard(Transform parent, string resourcePath, Rect uvCrop, string charName, string bio, Vector2 anchoredPos)
+        {
+            GameObject card = new GameObject($"ProtagonistCard_{charName}");
+            card.transform.SetParent(parent, false);
+            RectTransform rt = card.AddComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = new Vector2(236f, 272f);
+
+            Image bg = card.AddComponent<Image>();
+            bg.color = new Color(0.12f, 0.03f, 0.048f, 0.96f);
+
+            Outline cardOut = card.AddComponent<Outline>();
+            cardOut.effectColor = new Color(0.84f, 0.70f, 0.40f, 0.70f);
+            cardOut.effectDistance = new Vector2(1.5f, -1.5f);
+
+            // Marco papel envejecido para la fotografía
+            GameObject photoBg = new GameObject("VintagePhotoMat");
+            photoBg.transform.SetParent(card.transform, false);
+            RectTransform prt = photoBg.AddComponent<RectTransform>();
+            prt.anchorMin = new Vector2(0.5f, 1f);
+            prt.anchorMax = new Vector2(0.5f, 1f);
+            prt.pivot = new Vector2(0.5f, 1f);
+            prt.anchoredPosition = new Vector2(0f, -10f);
+            prt.sizeDelta = new Vector2(142f, 176f);
+            Image pImg = photoBg.AddComponent<Image>();
+            pImg.color = new Color(0.84f, 0.76f, 0.62f, 1f);
+
+            GameObject imgObj = new GameObject("Portrait");
+            imgObj.transform.SetParent(photoBg.transform, false);
+            RectTransform irt = imgObj.AddComponent<RectTransform>();
+            irt.anchorMin = Vector2.zero;
+            irt.anchorMax = Vector2.one;
+            irt.offsetMin = new Vector2(5f, 5f);
+            irt.offsetMax = new Vector2(-5f, -5f);
+
+            RawImage raw = imgObj.AddComponent<RawImage>();
+            Texture2D tex = Resources.Load<Texture2D>(resourcePath);
+            if (tex != null)
+            {
+                raw.texture = tex;
+                raw.uvRect = uvCrop;
+                raw.color = new Color(0.90f, 0.80f, 0.65f, 1f); // Tinte cálido vintage
+            }
+
+            TextMeshProUGUI label = CreateStyledText("CharLabel", card.transform,
+                new Vector2(0f, -96f), new Vector2(214f, 72f), 12f, TextAlignmentOptions.Top, ColOperaIvory);
+            label.text = $"<b><color=#E6C575>{charName}</color></b>\n<size=11>{bio}</size>";
         }
 
         private static TextMeshProUGUI CreateStyledText(

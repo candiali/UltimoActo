@@ -358,32 +358,9 @@ namespace UltimoActo.Narrative
 
             Material matDarkShadow = new Material(litShader) { color = new Color(0.08f, 0.10f, 0.14f) };
 
-            // ANOMALÍA 1 (Zona 12 — Tocador Nº 3 de Elena): Reflejo Desfasado en 1929 vs. Silueta de Cisne Negro en Ruinas
-            GameObject fig1929Tocador = CreateSimpleSilhouetteProp("Anom1_Pose1929", new Vector3(25.3f, vestY, 34.4f), matGoldGhost, EraVisibilityMode.Only1929);
-            GameObject figRuinsTocador = CreateSimpleSilhouetteProp("Anom1_ShadowRuins", new Vector3(24.6f, vestY, 34.4f), matDarkShadow, EraVisibilityMode.OnlyRuins);
-            fig1929Tocador.SetActive(false);
-            figRuinsTocador.SetActive(false);
-
-            AnomalyEventData anomMirror = AnomalyEventData.CreateRuntime(
-                id: "anom_n1_tocador_elena_asimetrico",
-                night: 0,
-                zone: "Zona 12 — Sala de Tocadores (Tocador Nº 3 de Elena)",
-                pos: new Vector3(24.5f, vestY + 1.2f, 34.4f),
-                radius: 4.2f,
-                trigger: AnomalyTriggerType.ApproachObject,
-                vis: AnomalyAsymmetricVisibility.BothDifferent,
-                pattern: AnomalyCatalogPattern.AutonomousReflection,
-                duration: 4.0f,
-                linkedDocId: "doc_s3_mirror_back_note",
-                title: "Anomalía Noche I — El Reflejo Dividido del Tocador Nº 3",
-                toast1929: "En el espejo intacto de 1929 aparece una bailarina dorada manteniendo la quinta posición un segundo después de ti.",
-                toastRuins: "En el espejo roto de las Ruinas se alza detrás de ti una silueta vestida de Cisne Negro que no está en la habitación.",
-                journal1929: "vio en el Tocador Nº 3 (Época 1929) una figura luminosa en quinta posición reflejada con un segundo de retraso bajo las bombillas intactas.",
-                journalRuins: "vio en ese mismo Tocador Nº 3 (Época Ruinas) una segunda silueta oscura con el tutú del Cisne Negro parada detrás del asiento.",
-                freq1929: 523.25f,
-                freqRuins: 246.94f);
-
-            mgr.RegisterAnomalyEvent(anomMirror, fig1929Tocador, figRuinsTocador);
+            // ANOMALÍA 1 (Zona 12 — Tocador Nº 3 de Elena):
+            // Gestionada ahora íntegramente por VolumetricHauntedMirror (Paso B: espejo volumétrico con reflejo real y Espectro del Velo 3D dentro del cristal),
+            // evitando instanciar los antiguos muñecos de cápsulas/esferas (Anom1_Pose1929 / Anom1_ShadowRuins) delante de la mesa.
 
             // ANOMALÍA 2 (Zona 9 / Zona 10 — Retratos y Fotografía que cambia al descubrir la carta del 16 de octubre):
             GameObject extraShadowInPhotoRuins = CreateSimpleSilhouetteProp("Anom2_PhotoSecondSwan", new Vector3(-11.45f, vestY + 2.2f, 30.0f), matDarkShadow, EraVisibilityMode.OnlyRuins);

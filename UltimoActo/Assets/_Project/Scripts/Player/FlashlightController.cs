@@ -259,6 +259,7 @@ namespace UltimoActo.Player
             {
                 if (hits[i].GetComponentInParent<UltimoActo.Narrative.AcademyExpansionAnomalyController>() != null ||
                     hits[i].GetComponentInParent<UltimoActo.Narrative.MirrorAnomalyController>() != null ||
+                    hits[i].GetComponentInParent<UltimoActo.Narrative.VolumetricHauntedMirror>() != null ||
                     hits[i].name.Contains("Anomaly") || hits[i].name.Contains("Silhouette") || hits[i].name.Contains("Secreto"))
                 {
                     isAnomalyNearby = true;

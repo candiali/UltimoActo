@@ -63,10 +63,19 @@ namespace UltimoActo.Core
         public event Action<List<DiscoveredRoomInfo>> OnRoomsUpdated;
         public event Action<LanJoinVerifyStatus, string, int, string> OnJoinVerifyResult;
 
+        /// <summary>
+        /// Canal UDP directo de baja latencia entre Host y Cliente para garantizar que la Sombra del otro jugador (POSE),
+        /// el Audio de Voz (VOICE) y el Estado del Mundo (STATE) lleguen siempre al 100% aunque Netcode UTP esté cargando escena.
+        /// </summary>
+        public event Action<string, byte[]> OnRealtimePeerPacketReceived;
+
         private UdpClient udpSocket;
         private int boundPort;
         private bool isBroadcastingHost;
         private bool isSearchingClient;
+        private bool isConnectedClientSession;
+        private IPEndPoint activePeerEndPoint;
+        private float lastPeerPacketReceivedTime;
 
         // Datos de la sala cuando actuamos como Host
         private string hostRoomId;
@@ -93,8 +102,11 @@ namespace UltimoActo.Core
         private struct ReceivedUdpPacket
         {
             public string text;
+            public byte[] rawBytes;
             public IPEndPoint sender;
         }
+
+        private const byte BinaryPacketPrefix = 0xA7; // Identificador de paquete binario directo (POSE / VOICE / STATE)
 
         public IReadOnlyCollection<DiscoveredRoomInfo> DiscoveredRooms => discoveredRooms.Values;
         public bool IsBroadcastingHost => isBroadcastingHost;
@@ -108,12 +120,94 @@ namespace UltimoActo.Core
 
         private void OnDisable()
         {
-            StopAllDiscovery();
+            // No cerrar el socket al cambiar de escena (LanSessionManager es DontDestroyOnLoad)
         }
 
         private void OnDestroy()
         {
             StopAllDiscovery();
+        }
+
+        /// <summary>
+        /// Mantiene abierto el socket UDP del Cliente tras unirse a la sala para enviar/recibir
+        /// telemetría de sombra (POSE), voz (VOICE) y estado (STATE) directamente con el Host.
+        /// </summary>
+        public void MaintainClientPeerChannel(string hostIp)
+        {
+            Application.runInBackground = true;
+            isSearchingClient = false;
+            waitingJoinVerify = false;
+            isConnectedClientSession = true;
+
+            if (udpSocket == null)
+            {
+                if (!OpenUdpSocket(DiscoveryClientPort))
+                {
+                    OpenUdpSocket(0);
+                }
+            }
+
+            string cleanIp = string.IsNullOrWhiteSpace(hostIp) ? "127.0.0.1" : hostIp.Trim();
+            if (IPAddress.TryParse(cleanIp, out IPAddress parsed))
+            {
+                activePeerEndPoint = new IPEndPoint(parsed, DiscoveryHostPort);
+            }
+            else
+            {
+                activePeerEndPoint = new IPEndPoint(IPAddress.Loopback, DiscoveryHostPort);
+            }
+        }
+
+        /// <summary>
+        /// Envía un paquete en tiempo real (POSE, VOICE o STATE) directamente por UDP al otro jugador.
+        /// </summary>
+        public void SendRealtimePeerPacket(string channelTag, byte[] payload)
+        {
+            if (payload == null || payload.Length == 0 || string.IsNullOrEmpty(channelTag)) return;
+
+            if (udpSocket == null)
+            {
+                bool isClient = LanSessionManager.Instance != null && LanSessionManager.Instance.CurrentMode == LanSessionMode.Client;
+                if (isClient)
+                {
+                    MaintainClientPeerChannel(LanSessionManager.Instance.TargetHostIp);
+                }
+                else if (LanSessionManager.Instance != null && LanSessionManager.Instance.CurrentMode == LanSessionMode.Host)
+                {
+                    StartHostBroadcast(LanSessionManager.Instance.ActiveRoomName, LanSessionManager.Instance.LocalPlayerName, LanSessionManager.Instance.ActivePort);
+                }
+            }
+
+            if (udpSocket == null) return;
+
+            byte[] tagBytes = Encoding.UTF8.GetBytes(channelTag);
+            if (tagBytes.Length > 32) return;
+
+            byte[] packet = new byte[2 + tagBytes.Length + payload.Length];
+            packet[0] = BinaryPacketPrefix;
+            packet[1] = (byte)tagBytes.Length;
+            Buffer.BlockCopy(tagBytes, 0, packet, 2, tagBytes.Length);
+            Buffer.BlockCopy(payload, 0, packet, 2 + tagBytes.Length, payload.Length);
+
+            try
+            {
+                if (activePeerEndPoint != null)
+                {
+                    udpSocket.Send(packet, packet.Length, activePeerEndPoint);
+                }
+                else if (isConnectedClientSession)
+                {
+                    // Si aún no tenemos endpoint exacto del Host, enviar a loopback y broadcast en el puerto del Host
+                    udpSocket.Send(packet, packet.Length, new IPEndPoint(IPAddress.Loopback, DiscoveryHostPort));
+                    SendPacketToAllBroadcastTargets(packet, DiscoveryHostPort);
+                }
+                else if (isBroadcastingHost)
+                {
+                    // Si el Host aún no recibió el primer paquete del cliente, enviar al puerto de cliente en loopback/LAN
+                    udpSocket.Send(packet, packet.Length, new IPEndPoint(IPAddress.Loopback, DiscoveryClientPort));
+                }
+            }
+            catch { }
         }
 
         /// <summary>
@@ -223,7 +317,9 @@ namespace UltimoActo.Core
         {
             isBroadcastingHost = false;
             isSearchingClient = false;
+            isConnectedClientSession = false;
             waitingJoinVerify = false;
+            activePeerEndPoint = null;
 
             if (udpSocket != null)
             {
@@ -344,8 +440,15 @@ namespace UltimoActo.Core
                 byte[] bytes = client.EndReceive(ar, ref sender);
                 if (bytes != null && bytes.Length > 0)
                 {
-                    string text = Encoding.UTF8.GetString(bytes);
-                    incomingQueue.Enqueue(new ReceivedUdpPacket { text = text, sender = sender });
+                    if (bytes[0] == BinaryPacketPrefix && bytes.Length > 3)
+                    {
+                        incomingQueue.Enqueue(new ReceivedUdpPacket { text = null, rawBytes = bytes, sender = sender });
+                    }
+                    else
+                    {
+                        string text = Encoding.UTF8.GetString(bytes);
+                        incomingQueue.Enqueue(new ReceivedUdpPacket { text = text, rawBytes = null, sender = sender });
+                    }
                 }
             }
             catch (ObjectDisposedException)
@@ -371,6 +474,46 @@ namespace UltimoActo.Core
         {
             while (incomingQueue.TryDequeue(out ReceivedUdpPacket pkt))
             {
+                // Paquete binario en tiempo real (POSE, VOICE o STATE)
+                if (pkt.rawBytes != null && pkt.rawBytes.Length > 3 && pkt.rawBytes[0] == BinaryPacketPrefix)
+                {
+                    int tagLen = pkt.rawBytes[1];
+                    if (tagLen > 0 && 2 + tagLen <= pkt.rawBytes.Length)
+                    {
+                        // Ignorar si es un eco de nuestro propio puerto local en la misma máquina
+                        if (pkt.sender != null && pkt.sender.Port == boundPort &&
+                            (IPAddress.IsLoopback(pkt.sender.Address) || pkt.sender.Address.ToString() == GetLocalIPv4()))
+                        {
+                            continue;
+                        }
+
+                        if (pkt.sender != null)
+                        {
+                            activePeerEndPoint = pkt.sender;
+                            lastPeerPacketReceivedTime = Time.realtimeSinceStartup;
+                        }
+
+                        if (isBroadcastingHost && hostCurrentPlayers < 2)
+                        {
+                            hostCurrentPlayers = 2;
+                            if (LanSessionManager.Instance != null)
+                            {
+                                LanSessionManager.Instance.SetConnectedPlayerCount(2);
+                            }
+                        }
+
+                        string channelTag = Encoding.UTF8.GetString(pkt.rawBytes, 2, tagLen);
+                        int payloadLen = pkt.rawBytes.Length - (2 + tagLen);
+                        byte[] payload = new byte[payloadLen];
+                        if (payloadLen > 0)
+                        {
+                            Buffer.BlockCopy(pkt.rawBytes, 2 + tagLen, payload, 0, payloadLen);
+                        }
+                        OnRealtimePeerPacketReceived?.Invoke(channelTag, payload);
+                    }
+                    continue;
+                }
+
                 if (string.IsNullOrEmpty(pkt.text) || !pkt.text.StartsWith(MagicHeader)) continue;
                 string[] parts = pkt.text.Split('|');
                 if (parts.Length < 2) continue;
@@ -391,17 +534,20 @@ namespace UltimoActo.Core
                 else if (cmd == "JOIN_REQ" && isBroadcastingHost && parts.Length >= 3)
                 {
                     string clientVer = parts[2];
+                    if (pkt.sender != null) activePeerEndPoint = pkt.sender;
                     SendJoinAckToClient(pkt.sender, clientVer);
                 }
                 // 4. Respuesta del Host a la validación de unión del Cliente
                 else if (cmd == "JOIN_ACK" && waitingJoinVerify && parts.Length >= 4)
                 {
+                    if (pkt.sender != null) activePeerEndPoint = pkt.sender;
                     HandleJoinAck(parts, pkt.sender);
                 }
                 // 5. Notificación de salida del 2.º jugador
                 else if (cmd == "LEAVE_NOTIFY" && isBroadcastingHost)
                 {
                     hostCurrentPlayers = 1;
+                    activePeerEndPoint = null;
                     if (LanSessionManager.Instance != null)
                     {
                         LanSessionManager.Instance.SetConnectedPlayerCount(1);
