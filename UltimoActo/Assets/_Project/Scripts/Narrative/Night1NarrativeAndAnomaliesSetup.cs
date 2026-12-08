@@ -363,8 +363,9 @@ namespace UltimoActo.Narrative
             // evitando instanciar los antiguos muñecos de cápsulas/esferas (Anom1_Pose1929 / Anom1_ShadowRuins) delante de la mesa.
 
             // ANOMALÍA 2 (Zona 9 / Zona 10 — Retratos y Fotografía que cambia al descubrir la carta del 16 de octubre):
-            GameObject extraShadowInPhotoRuins = CreateSimpleSilhouetteProp("Anom2_PhotoSecondSwan", new Vector3(-11.45f, vestY + 2.2f, 30.0f), matDarkShadow, EraVisibilityMode.OnlyRuins);
-            extraShadowInPhotoRuins.transform.localScale = new Vector3(0.15f, 0.85f, 0.45f);
+            // Usamos un ancla limpia sin cápsulas negras flotando delante del cuadro de 1923.
+            GameObject extraShadowInPhotoRuins = new GameObject("Anom2_PhotoSecondSwan");
+            extraShadowInPhotoRuins.transform.position = new Vector3(-11.45f, vestY + 2.2f, 30.0f);
             extraShadowInPhotoRuins.SetActive(false);
 
             AnomalyEventData anomPhotoChange = AnomalyEventData.CreateRuntime(

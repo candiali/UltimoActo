@@ -704,7 +704,8 @@ namespace UltimoActo.UI
                     new Vector2(280f, 35f));
 
                 hostNightAndVersionInfoTMP = CreateStyledText("Host_InfoSummary", coopPanel.transform,
-                    new Vector2(-145f, -68f), new Vector2(440f, 82f), 14f, TextAlignmentOptions.TopLeft, ColOperaIvory);
+                    new Vector2(-158f, -68f), new Vector2(400f, 92f), 13f, TextAlignmentOptions.TopLeft, ColOperaIvory);
+                hostNightAndVersionInfoTMP.textWrappingMode = TextWrappingModes.Normal;
 
                 hostStatusTMP = CreateStyledText("Host_StatusAndFirewall", coopPanel.transform,
                     new Vector2(0f, -145f), new Vector2(760f, 48f), 13.5f, TextAlignmentOptions.Center, ColStatusOk);

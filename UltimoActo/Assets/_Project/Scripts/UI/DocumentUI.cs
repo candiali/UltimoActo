@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -146,9 +147,9 @@ namespace UltimoActo.UI
             documentPanel.SetActive(true);
             documentPanel.transform.SetAsLastSibling();
 
-            if (titleText != null) titleText.text = title;
-            if (subtitleText != null) subtitleText.text = subtitle;
-            if (bodyText != null) bodyText.text = body;
+            if (titleText != null) titleText.text = FormatMarkdownToRichText(title);
+            if (subtitleText != null) subtitleText.text = FormatMarkdownToRichText(subtitle);
+            if (bodyText != null) bodyText.text = FormatMarkdownToRichText(body);
             if (closeHintText != null) closeHintText.text = "Presiona [E] o [Esc] para cerrar";
 
             UpdateCastPortraitForClue(docId, title, subtitle, body);
@@ -255,19 +256,39 @@ namespace UltimoActo.UI
                 {
                     titleText.color = new Color(0.94f, 0.80f, 0.46f, 1f);
                     titleText.textWrappingMode = TextWrappingModes.Normal;
+                    titleText.enableAutoSizing = true;
+                    titleText.fontSizeMin = 18f;
+                    titleText.fontSizeMax = 28f;
+                    titleText.rectTransform.anchoredPosition = new Vector2(0f, 246f);
+                    titleText.rectTransform.sizeDelta = new Vector2(790f, 62f);
                 }
                 if (subtitleText != null)
                 {
                     subtitleText.color = new Color(0.88f, 0.76f, 0.56f, 1f);
                     subtitleText.textWrappingMode = TextWrappingModes.Normal;
+                    subtitleText.enableAutoSizing = true;
+                    subtitleText.fontSizeMin = 13f;
+                    subtitleText.fontSizeMax = 17f;
+                    subtitleText.rectTransform.anchoredPosition = new Vector2(0f, 196f);
+                    subtitleText.rectTransform.sizeDelta = new Vector2(790f, 36f);
                 }
                 if (bodyText != null)
                 {
                     bodyText.color = new Color(0.98f, 0.95f, 0.90f, 1f);
                     bodyText.textWrappingMode = TextWrappingModes.Normal;
+                    bodyText.enableAutoSizing = true;
+                    bodyText.fontSizeMin = 12f;
+                    bodyText.fontSizeMax = 18.5f;
+                    bodyText.overflowMode = TextOverflowModes.Truncate;
+                    bodyText.rectTransform.anchoredPosition = new Vector2(0f, -24f);
+                    bodyText.rectTransform.sizeDelta = new Vector2(760f, 390f);
                 }
                 if (closeHintText != null)
+                {
                     closeHintText.color = new Color(0.84f, 0.74f, 0.60f, 1f);
+                    closeHintText.rectTransform.anchoredPosition = new Vector2(0f, -270f);
+                    closeHintText.rectTransform.sizeDelta = new Vector2(780f, 34f);
+                }
             }
 
             if (!capturedOrigMargins)
@@ -425,7 +446,12 @@ namespace UltimoActo.UI
                 if (tex != null)
                 {
                     castPortraitImage.texture = tex;
-                    castPortraitImage.uvRect = new Rect(0.17f, 0.42f, 0.27f, 0.46f);
+                    if (resPath.Contains("Mara"))
+                        castPortraitImage.uvRect = new Rect(0.39f, 0.48f, 0.22f, 0.48f);
+                    else if (resPath.Contains("Isadora"))
+                        castPortraitImage.uvRect = new Rect(0.14f, 0.48f, 0.22f, 0.48f);
+                    else
+                        castPortraitImage.uvRect = new Rect(0.17f, 0.42f, 0.27f, 0.46f);
                     castPortraitImage.color = new Color(0.88f, 0.75f, 0.56f, 1f); // Tinte sepia envejecido
                     if (castPortraitCaption != null) castPortraitCaption.text = caption;
                     castPortraitFrame.SetActive(true);
@@ -436,6 +462,14 @@ namespace UltimoActo.UI
 
             castPortraitFrame.SetActive(false);
             ApplyTextRightMargin(false);
+        }
+
+        private static string FormatMarkdownToRichText(string input)
+        {
+            if (string.IsNullOrEmpty(input)) return input;
+            string s = Regex.Replace(input, @"\*\*(.+?)\*\*", "<b>$1</b>");
+            s = Regex.Replace(s, @"\*(.+?)\*", "<i>$1</i>");
+            return s;
         }
     }
 }

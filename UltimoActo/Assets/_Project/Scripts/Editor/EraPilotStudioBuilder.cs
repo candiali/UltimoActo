@@ -654,9 +654,9 @@ namespace UltimoActo.Editor
                 }
             }
 
-            // Barras de ballet de doble altura a lo largo de los ventanales (como en la referencia)
+            // Barras de ballet de doble altura entre las puertas norte (sin bloquear los accesos en X=-19 y X=-8)
             BuildDetailedBarreRun(group.transform, "WindowWall_BalletBarre",
-                new Vector3(-16.8f, vestY, 66.85f), 14.5f, is1929, frameWood, trimGold, layer);
+                new Vector3(-13.5f, vestY, 66.85f), 6.6f, is1929, frameWood, trimGold, layer);
 
             // Detalle extra de Ruinas: un tramo de barra desprendido e inclinado sobre el suelo
             if (!is1929)

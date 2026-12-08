@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UltimoActo.Interaction;
 
 namespace UltimoActo.Narrative
 {
@@ -21,7 +22,8 @@ namespace UltimoActo.Narrative
             "FountainStatue_WarmRimLight_1929",
             "FountainStatue_MoonRimLight_Ruins",
             "CourtyardFountain_WaterJets_PS_1929",
-            "Fountain_WaterSpray_1929"
+            "Fountain_WaterSpray_1929",
+            "Silueta_Alumna_Tras_Biombo"
         };
 
         private static readonly HashSet<string> StatuePartNames = new HashSet<string>
@@ -159,7 +161,77 @@ namespace UltimoActo.Narrative
                     fallbackMossMat ?? fallbackMarbleMat, fallbackMossMat ?? fallbackMarbleMat, null, ruined: true, decorRuins.gameObject.layer);
             }
 
+            // Pulido adicional de escena: despejar barras que bloquean puertas y apoyar documentos flotantes
+            removedCount += FixMisplacedSceneProps(allTransforms, fallbackMarbleMat);
+
             return removedCount;
+        }
+
+        private static int FixMisplacedSceneProps(Transform[] allTransforms, Material fallbackMat)
+        {
+            int fixedCount = 0;
+
+            Material darkWoodMat = null;
+            foreach (Transform t in allTransforms)
+            {
+                if (t == null) continue;
+                Renderer r = t.GetComponent<Renderer>();
+                if (r != null && r.sharedMaterial != null && (r.sharedMaterial.name.Contains("Mahogany") || r.sharedMaterial.name.Contains("Wood")))
+                {
+                    darkWoodMat = r.sharedMaterial;
+                    break;
+                }
+            }
+            if (darkWoodMat == null) darkWoodMat = fallbackMat;
+
+            // 1. Acortar/reubicar WindowWall_BalletBarre para que no cruce la puerta en X = -19
+            foreach (Transform t in allTransforms)
+            {
+                if (t == null) continue;
+                if (t.name == "WindowWall_BalletBarre" && t.position.x < -15.0f)
+                {
+                    Vector3 p = t.position;
+                    t.position = new Vector3(-13.5f, p.y, p.z);
+                    t.localScale = new Vector3(0.45f, 1f, 1f);
+                    fixedCount++;
+                }
+            }
+
+            // 2. Detectar documentos/libros flotando en el aire y añadirles un pedestal de madera debajo
+            WorldDocument[] docs = Object.FindObjectsByType<WorldDocument>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            foreach (WorldDocument doc in docs)
+            {
+                if (doc == null) continue;
+                Transform dt = doc.transform;
+                // Solo documentos horizontales (libros/carpetas sobre mesa, no carteles verticales de pared)
+                if (dt.lossyScale.y > 0.25f) continue;
+                if (dt.parent != null && dt.parent.Find($"AutoPedestal_{dt.name}") != null) continue;
+
+                Vector3 origin = dt.position - Vector3.up * (dt.lossyScale.y * 0.5f + 0.02f);
+                if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 2.2f))
+                {
+                    if (hit.distance > 0.14f && hit.distance < 1.65f)
+                    {
+                        float pedH = hit.distance;
+                        float pedW = Mathf.Max(0.48f, dt.lossyScale.x + 0.14f);
+                        float pedD = Mathf.Max(0.42f, dt.lossyScale.z + 0.14f);
+                        GameObject ped = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        ped.name = $"AutoPedestal_{dt.name}";
+                        ped.transform.SetParent(dt.parent, true);
+                        ped.transform.position = new Vector3(dt.position.x, hit.point.y + pedH * 0.5f, dt.position.z);
+                        ped.transform.localScale = new Vector3(pedW, pedH, pedD);
+                        ped.layer = dt.gameObject.layer;
+                        if (darkWoodMat != null)
+                        {
+                            Renderer pr = ped.GetComponent<Renderer>();
+                            if (pr != null) pr.sharedMaterial = darkWoodMat;
+                        }
+                        fixedCount++;
+                    }
+                }
+            }
+
+            return fixedCount;
         }
 
         private static bool IsUnderStatueParent(Transform t)
